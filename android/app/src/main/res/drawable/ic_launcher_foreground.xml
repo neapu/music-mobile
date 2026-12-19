@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:pivotX="256"
+        android:pivotY="256"
+        android:scaleX="0.735"
+        android:scaleY="0.735">
+        <!-- Subtle drop shadow matching PC icon.svg -->
+        <group android:translateY="10">
+            <path
+                android:fillColor="#26312E81"
+                android:pathData="M131,212 A19,19 0 0,1 150,231 L150,281 A19,19 0 0,1 131,300 A19,19 0 0,1 112,281 L112,231 A19,19 0 0,1 131,212 Z" />
+            <path
+                android:fillColor="#26312E81"
+                android:pathData="M193,152 A19,19 0 0,1 212,171 L212,341 A19,19 0 0,1 193,360 A19,19 0 0,1 174,341 L174,171 A19,19 0 0,1 193,152 Z" />
+            <path
+                android:fillColor="#26312E81"
+                android:pathData="M256,108 A19,19 0 0,1 275,127 L275,385 A19,19 0 0,1 256,404 A19,19 0 0,1 237,385 L237,127 A19,19 0 0,1 256,108 Z" />
+            <path
+                android:fillColor="#26312E81"
+                android:pathData="M319,164 A19,19 0 0,1 338,183 L338,329 A19,19 0 0,1 319,348 A19,19 0 0,1 300,329 L300,183 A19,19 0 0,1 319,164 Z" />
+            <path
+                android:fillColor="#26312E81"
+                android:pathData="M381,204 A19,19 0 0,1 400,223 L400,289 A19,19 0 0,1 381,308 A19,19 0 0,1 362,289 L362,223 A19,19 0 0,1 381,204 Z" />
+        </group>
+
+        <!-- Foreground white equalizer bars -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M131,212 A19,19 0 0,1 150,231 L150,281 A19,19 0 0,1 131,300 A19,19 0 0,1 112,281 L112,231 A19,19 0 0,1 131,212 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M193,152 A19,19 0 0,1 212,171 L212,341 A19,19 0 0,1 193,360 A19,19 0 0,1 174,341 L174,171 A19,19 0 0,1 193,152 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M256,108 A19,19 0 0,1 275,127 L275,385 A19,19 0 0,1 256,404 A19,19 0 0,1 237,385 L237,127 A19,19 0 0,1 256,108 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M319,164 A19,19 0 0,1 338,183 L338,329 A19,19 0 0,1 319,348 A19,19 0 0,1 300,329 L300,183 A19,19 0 0,1 319,164 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M381,204 A19,19 0 0,1 400,223 L400,289 A19,19 0 0,1 381,308 A19,19 0 0,1 362,289 L362,223 A19,19 0 0,1 381,204 Z" />
+    </group>
+</vector>
