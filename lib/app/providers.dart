@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,4 +85,75 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
 
 final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
   ThemeModeNotifier.new,
+);
+
+class BackgroundSettingsNotifier extends Notifier<BackgroundSettings> {
+  @override
+  BackgroundSettings build() {
+    final loaded = ref.watch(appConfigStoreProvider).getBackgroundSettings();
+    if (!loaded.hasImage) return loaded;
+    final fileStore = ref.watch(trackFileStoreProvider);
+    if (fileStore.existingBackgroundFile(loaded.imageFilename) == null) {
+      return loaded.copyWith(imageFilename: '');
+    }
+    return loaded;
+  }
+
+  File? resolveImageFile([BackgroundSettings? target]) {
+    final current = target ?? state;
+    if (!current.hasImage) return null;
+    return ref
+        .read(trackFileStoreProvider)
+        .existingBackgroundFile(current.imageFilename);
+  }
+
+  Future<void> setBackgroundBytes(Uint8List bytes) async {
+    final fileStore = ref.read(trackFileStoreProvider);
+    final newFilename = await fileStore.saveBackgroundBytes(
+      bytes,
+      previousFilename: state.imageFilename,
+    );
+    final next = state.copyWith(imageFilename: newFilename);
+    state = next;
+    await ref.read(appConfigStoreProvider).setBackgroundSettings(next);
+  }
+
+  Future<void> clearBackground() async {
+    final prev = state.imageFilename;
+    final next = state.copyWith(imageFilename: '');
+    state = next;
+    await ref.read(trackFileStoreProvider).deleteBackgroundFile(prev);
+    await ref.read(appConfigStoreProvider).setBackgroundSettings(next);
+  }
+
+  void previewBlur(int blur) {
+    final next = state.copyWith(blur: blur);
+    if (next != state) {
+      state = next;
+    }
+  }
+
+  Future<void> commitBlur(int blur) async {
+    final next = state.copyWith(blur: blur);
+    state = next;
+    await ref.read(appConfigStoreProvider).setBackgroundSettings(next);
+  }
+
+  void previewOpacity(int opacity) {
+    final next = state.copyWith(opacity: opacity);
+    if (next != state) {
+      state = next;
+    }
+  }
+
+  Future<void> commitOpacity(int opacity) async {
+    final next = state.copyWith(opacity: opacity);
+    state = next;
+    await ref.read(appConfigStoreProvider).setBackgroundSettings(next);
+  }
+}
+
+final backgroundSettingsProvider =
+    NotifierProvider<BackgroundSettingsNotifier, BackgroundSettings>(
+  BackgroundSettingsNotifier.new,
 );

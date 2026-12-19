@@ -144,6 +144,16 @@ class _MemoryConfigStore implements AppConfigStore {
   Future<void> setThemeMode(ThemeMode mode) async {
     _themeMode = mode;
   }
+
+  BackgroundSettings _bg = const BackgroundSettings();
+
+  @override
+  BackgroundSettings getBackgroundSettings() => _bg;
+
+  @override
+  Future<void> setBackgroundSettings(BackgroundSettings settings) async {
+    _bg = settings;
+  }
 }
 
 class _StubMusicDao implements MusicDao {

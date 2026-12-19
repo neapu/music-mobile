@@ -11,6 +11,7 @@ import '../components/track_cover.dart';
 import '../player/mini_player_bar.dart';
 import '../player/play_queue_sheet.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive_layout.dart';
 import 'playlist_detail_notifier.dart';
 
 class PlaylistDetailScreen extends ConsumerStatefulWidget {
@@ -18,10 +19,14 @@ class PlaylistDetailScreen extends ConsumerStatefulWidget {
     super.key,
     required this.playlistId,
     required this.onOpenNowPlaying,
+    this.embedded = false,
+    this.onPlaylistDeleted,
   });
 
   final int playlistId;
   final VoidCallback onOpenNowPlaying;
+  final bool embedded;
+  final VoidCallback? onPlaylistDeleted;
 
   @override
   ConsumerState<PlaylistDetailScreen> createState() =>
@@ -29,7 +34,7 @@ class PlaylistDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
-  late final PlaylistDetailController _controller;
+  late PlaylistDetailController _controller;
   StreamSubscription<String>? _msgSub;
   StreamSubscription<void>? _deletedSub;
 
@@ -39,6 +44,10 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _initController();
+  }
+
+  void _initController() {
     _controller = PlaylistDetailController(
       playlistId: widget.playlistId,
       repository: ref.read(musicRepositoryProvider),
@@ -51,15 +60,35 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
         ..showSnackBar(SnackBar(content: Text(msg)));
     });
     _deletedSub = _controller.deletedEvent.listen((_) {
-      if (mounted) Navigator.of(context).pop();
+      if (!mounted) return;
+      if (widget.embedded) {
+        widget.onPlaylistDeleted?.call();
+      } else {
+        Navigator.of(context).pop();
+      }
     });
+  }
+
+  void _disposeController() {
+    unawaited(_msgSub?.cancel());
+    unawaited(_deletedSub?.cancel());
+    _controller.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant PlaylistDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.playlistId != widget.playlistId) {
+      _disposeController();
+      _isReorderMode = false;
+      _reorderList = [];
+      _initController();
+    }
   }
 
   @override
   void dispose() {
-    unawaited(_msgSub?.cancel());
-    unawaited(_deletedSub?.cancel());
-    _controller.dispose();
+    _disposeController();
     super.dispose();
   }
 
@@ -118,6 +147,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      constraints: ResponsiveLayout.sheetConstraintsFor(context),
       builder: (ctx) {
         return SafeArea(
           child: Padding(
@@ -252,51 +282,53 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
         final currentPlayingHash = playerState.currentTrack?.hash;
         final playlist = uiState.playlist;
 
-        return Scaffold(
-          backgroundColor: palette.background,
-          body: SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  child: Row(
-                    children: [
-                      _CircleIconBtn(
-                        onTap: () {
-                          if (_isReorderMode) {
-                            setState(() => _isReorderMode = false);
-                          } else {
-                            Navigator.of(context).pop();
-                          }
-                        },
-                        tooltip: '返回',
-                        child: Icon(
-                          Icons.arrow_back_rounded,
+        final content = Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 12,
+              ),
+              child: Row(
+                children: [
+                  if (!widget.embedded || _isReorderMode)
+                    _CircleIconBtn(
+                      onTap: () {
+                        if (_isReorderMode) {
+                          setState(() => _isReorderMode = false);
+                        } else {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                      tooltip: _isReorderMode ? '取消调整顺序' : '返回',
+                      child: Icon(
+                        _isReorderMode && widget.embedded
+                            ? Icons.close_rounded
+                            : Icons.arrow_back_rounded,
+                        color: palette.inkPrimary,
+                        size: 20,
+                      ),
+                    ),
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        left: (!widget.embedded || _isReorderMode) ? 12 : 0,
+                        right: 12,
+                      ),
+                      child: Text(
+                        _isReorderMode
+                            ? '拖拽调整顺序'
+                            : (playlist?.name ?? '歌单'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
                           color: palette.inkPrimary,
-                          size: 20,
+                          fontSize: widget.embedded ? 20 : 17,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Text(
-                            _isReorderMode
-                                ? '拖拽调整顺序'
-                                : (playlist?.name ?? '歌单'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: palette.inkPrimary,
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
+                    ),
+                  ),
                       if (_isReorderMode)
                         InkWell(
                           onTap: (uiState.isOnline && !uiState.isMutating)
@@ -620,13 +652,17 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                                 );
                               },
                             )
-                          : ListView.builder(
+                          : Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 20,
                                 vertical: 6,
                               ),
-                              itemCount: displayedTracks.length,
-                              itemBuilder: (context, index) {
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(20),
+                                child: ListView.builder(
+                                  padding: EdgeInsets.zero,
+                                  itemCount: displayedTracks.length,
+                                  itemBuilder: (context, index) {
                                 final track = displayedTracks[index];
                                 final isFirst = index == 0;
                                 final isLast =
@@ -655,24 +691,43 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                                       _showTrackSheet(track, uiState.isOnline),
                                 );
                               },
+                                ),
+                              ),
                             ),
                 ),
-                SafeArea(
-                  top: false,
-                  child: MiniPlayerBar(
-                    playerState: playerState,
-                    resolveCover: repo.resolveCoverSource,
-                    onExpand: widget.onOpenNowPlaying,
-                    onTogglePlayPause: playerController.togglePlayPause,
-                    onNext: playerController.next,
-                    onOpenQueue: () => showPlayQueueSheet(
-                      context: context,
-                      playerController: playerController,
+                if (!widget.embedded)
+                  SafeArea(
+                    top: false,
+                    bottom: !context.isTablet,
+                    child: MiniPlayerBar(
+                      playerState: playerState,
+                      resolveCover: repo.resolveCoverSource,
+                      onExpand: widget.onOpenNowPlaying,
+                      onTogglePlayPause: playerController.togglePlayPause,
+                      onPrevious: playerController.previous,
+                      onNext: playerController.next,
+                      onCyclePlayMode: playerController.cyclePlayMode,
+                      onOpenQueue: () => showPlayQueueSheet(
+                        context: context,
+                        playerController: playerController,
+                      ),
                     ),
                   ),
-                ),
               ],
-            ),
+            );
+
+        if (widget.embedded) {
+          return ColoredBox(
+            color: palette.scaffoldBackground,
+            child: content,
+          );
+        }
+
+        return Scaffold(
+          backgroundColor: palette.scaffoldBackground,
+          body: SafeArea(
+            bottom: false,
+            child: content,
           ),
         );
       },

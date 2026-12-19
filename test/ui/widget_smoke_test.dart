@@ -117,6 +117,7 @@ class _TwoTrackFakeRepository extends FakeMusicRepository {
 class _TestConfigStore implements AppConfigStore {
   String _url = 'http://127.0.0.1:6782';
   ThemeMode _mode = ThemeMode.light;
+  BackgroundSettings _bg = const BackgroundSettings();
 
   @override
   String getServerUrl() => _url;
@@ -133,6 +134,14 @@ class _TestConfigStore implements AppConfigStore {
   @override
   Future<void> setThemeMode(ThemeMode mode) async {
     _mode = mode;
+  }
+
+  @override
+  BackgroundSettings getBackgroundSettings() => _bg;
+
+  @override
+  Future<void> setBackgroundSettings(BackgroundSettings settings) async {
+    _bg = settings;
   }
 }
 

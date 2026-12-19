@@ -35,6 +35,30 @@ flutter build apk --debug
 
 产物将输出至 `dist/neapu-music-v<version>-release.apk` 与 `.sha256` 校验文件。
 
+## 一键构建 Release 并安装到真机（macOS）
+
+已提供跨平台一键部署脚本 `scripts/deploy-release.sh`，可自动识别所有已连接的 Android / iOS 手机与平板（含无线调试设备），按平台各构建一次 Release 包并依次安装启动（iOS 首次安装新设备时支持自动注册描述文件）：
+
+```bash
+# 交互式选择要安装的手机/平板（支持多选，回车安装全部）
+./scripts/deploy-release.sh
+
+# 跳过交互，一键构建并安装到所有已连接的手机/平板
+./scripts/deploy-release.sh --all
+
+# 仅查看当前检测到的物理设备
+./scripts/deploy-release.sh --list
+
+# 仅部署到指定平台或设备
+./scripts/deploy-release.sh --ios
+./scripts/deploy-release.sh --android
+./scripts/deploy-release.sh -d iPad -d TB522FU
+
+# 构建前先运行 analyze + test / 或跳过构建直接重装
+./scripts/deploy-release.sh --check
+./scripts/deploy-release.sh --skip-build
+```
+
 ## iOS 构建说明
 
 iOS 工程已配置 `UIBackgroundModes: audio`、`NSLocalNetworkUsageDescription`、`NSAppTransportSecurity`（允许局域网 HTTP）与 `NSPhotoLibraryUsageDescription`，可在 macOS + Xcode 环境下执行：

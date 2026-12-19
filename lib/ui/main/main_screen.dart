@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../../data/cache/track_download_manager.dart';
+import '../../data/config/app_config_store.dart';
 import '../../data/config/local_network_permission.dart';
 import '../../data/models/music_models.dart';
 import '../../player/player_controller.dart';
@@ -14,7 +16,9 @@ import '../components/music_dialogs.dart';
 import '../components/track_cover.dart';
 import '../player/mini_player_bar.dart';
 import '../player/play_queue_sheet.dart';
+import '../playlist/playlist_detail_screen.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive_layout.dart';
 import 'main_screen_notifier.dart';
 
 const Duration _foregroundPollInterval = Duration(seconds: 15);
@@ -51,11 +55,13 @@ class _MainScreenState extends ConsumerState<MainScreen>
   late final TextEditingController _serverUrlController;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
+  final ImagePicker _imagePicker = ImagePicker();
 
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _pollTimer;
 
   int _selectedTabIndex = 0;
+  int? _selectedPlaylistId;
   bool _isSearchActive = false;
   Set<String> _selectedHashes = <String>{};
 
@@ -288,6 +294,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      constraints: ResponsiveLayout.sheetConstraintsFor(context),
       builder: (ctx) {
         return SafeArea(
           child: Padding(
@@ -434,6 +441,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      constraints: ResponsiveLayout.sheetConstraintsFor(context),
       builder: (ctx) {
         return SafeArea(
           child: Padding(
@@ -513,6 +521,34 @@ class _MainScreenState extends ConsumerState<MainScreen>
     }
   }
 
+  Future<void> _pickBackgroundImage() async {
+    try {
+      final picked = await _imagePicker.pickImage(source: ImageSource.gallery);
+      if (picked == null || !mounted) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      if (bytes.length > 20 * 1024 * 1024) {
+        _showSnack('背景图片不能超过 20 MB');
+        return;
+      }
+      await ref
+          .read(backgroundSettingsProvider.notifier)
+          .setBackgroundBytes(bytes);
+      if (mounted) {
+        _showSnack('已更新背景图');
+      }
+    } catch (e) {
+      _showSnack('选择背景图失败：$e');
+    }
+  }
+
+  Future<void> _clearBackgroundImage() async {
+    await ref.read(backgroundSettingsProvider.notifier).clearBackground();
+    if (mounted) {
+      _showSnack('已清除背景图');
+    }
+  }
+
   void _selectTab(int index) {
     setState(() {
       _selectedTabIndex = index;
@@ -546,6 +582,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final playerController = ref.watch(playerControllerProvider);
     final themeMode = ref.watch(themeModeProvider);
     final palette = context.palette;
+    final layoutSize = context.layoutSize;
 
     return ListenableBuilder(
       listenable: Listenable.merge([_controller, playerController]),
@@ -556,62 +593,167 @@ class _MainScreenState extends ConsumerState<MainScreen>
         final isSelectionMode =
             currentTab == _MainTab.library && _selectedHashes.isNotEmpty;
 
-        return Scaffold(
-          backgroundColor: palette.background,
-          body: SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                if (isSelectionMode)
-                  _buildSelectionHeader(uiState)
-                else
-                  _buildTopHeader(currentTab, uiState),
-                if (uiState.connectionState is ServerOffline)
-                  _OfflineHintStrip(),
-                Expanded(
-                  child: switch (currentTab) {
-                    _MainTab.library => _buildLibraryTab(
-                        uiState: uiState,
-                        playerState: playerState,
-                        resolveCover: repo.resolveCoverSource,
-                      ),
-                    _MainTab.playlists => _buildPlaylistsTab(
-                        uiState: uiState,
-                        resolveCover: repo.resolveCoverSource,
-                      ),
-                    _MainTab.settings => _buildSettingsTab(
-                        uiState: uiState,
-                        themeMode: themeMode,
-                      ),
-                  },
-                ),
-                MiniPlayerBar(
+        Widget buildActiveTab() => switch (currentTab) {
+              _MainTab.library => _buildLibraryTab(
+                  uiState: uiState,
                   playerState: playerState,
                   resolveCover: repo.resolveCoverSource,
-                  onExpand: widget.onOpenNowPlaying,
-                  onTogglePlayPause: playerController.togglePlayPause,
-                  onNext: playerController.next,
-                  onOpenQueue: () => showPlayQueueSheet(
-                    context: context,
-                    playerController: playerController,
+                  layoutSize: layoutSize,
+                ),
+              _MainTab.playlists => _buildPlaylistsTab(
+                  uiState: uiState,
+                  resolveCover: repo.resolveCoverSource,
+                  layoutSize: layoutSize,
+                ),
+              _MainTab.settings => _buildSettingsTab(
+                  uiState: uiState,
+                  themeMode: themeMode,
+                  layoutSize: layoutSize,
+                ),
+            };
+
+        if (layoutSize == WindowLayoutSize.compact) {
+          return Scaffold(
+            backgroundColor: palette.scaffoldBackground,
+            body: SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  if (isSelectionMode)
+                    _buildSelectionHeader(uiState)
+                  else
+                    _buildTopHeader(
+                      currentTab,
+                      uiState,
+                      layoutSize: layoutSize,
+                    ),
+                  if (uiState.connectionState is ServerOffline)
+                    _OfflineHintStrip(),
+                  Expanded(child: buildActiveTab()),
+                  MiniPlayerBar(
+                    playerState: playerState,
+                    resolveCover: repo.resolveCoverSource,
+                    onExpand: widget.onOpenNowPlaying,
+                    onTogglePlayPause: playerController.togglePlayPause,
+                    onPrevious: playerController.previous,
+                    onNext: playerController.next,
+                    onCyclePlayMode: playerController.cyclePlayMode,
+                    onOpenQueue: () => showPlayQueueSheet(
+                      context: context,
+                      playerController: playerController,
+                    ),
+                  ),
+                  _EditorialBottomNavBar(
+                    selectedIndex: _selectedTabIndex,
+                    onSelect: _selectTab,
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        final selectedPlaylistId =
+            _resolveSelectedPlaylistId(uiState.playlists);
+        final hideTopHeaderForExpandedPlaylist =
+            layoutSize == WindowLayoutSize.expanded &&
+                currentTab == _MainTab.playlists &&
+                uiState.playlists.isNotEmpty;
+
+        return Scaffold(
+          backgroundColor: palette.scaffoldBackground,
+          body: Row(
+            children: [
+              _TabletNavigationPanel(
+                expanded: layoutSize == WindowLayoutSize.expanded,
+                selectedIndex: _selectedTabIndex,
+                connectionState: uiState.connectionState,
+                isOnline: uiState.isOnline,
+                playlists: uiState.playlists,
+                selectedPlaylistId: currentTab == _MainTab.playlists
+                    ? selectedPlaylistId
+                    : null,
+                onSelectTab: _selectTab,
+                onSelectPlaylist: (id) {
+                  setState(() {
+                    _selectedTabIndex = _MainTab.playlists.index;
+                    _selectedPlaylistId = id;
+                    _selectedHashes = <String>{};
+                    if (_isSearchActive) {
+                      _isSearchActive = false;
+                      _searchController.clear();
+                      _controller.onSearchQueryChange('');
+                    }
+                  });
+                },
+                onCreatePlaylist: _openCreatePlaylistDialog,
+                onOpenPlaylistMenu: (playlist) =>
+                    _showPlaylistMenu(playlist, uiState.isOnline),
+              ),
+              VerticalDivider(width: 1, thickness: 0.7, color: palette.border),
+              Expanded(
+                child: SafeArea(
+                  left: false,
+                  bottom: false,
+                  child: Column(
+                    children: [
+                      if (isSelectionMode)
+                        _buildSelectionHeader(uiState)
+                      else if (!hideTopHeaderForExpandedPlaylist)
+                        _buildTopHeader(
+                          currentTab,
+                          uiState,
+                          layoutSize: layoutSize,
+                        ),
+                      if (uiState.connectionState is ServerOffline)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: _OfflineHintStrip(),
+                        ),
+                      Expanded(child: buildActiveTab()),
+                      MiniPlayerBar(
+                        docked: true,
+                        playerState: playerState,
+                        resolveCover: repo.resolveCoverSource,
+                        onExpand: widget.onOpenNowPlaying,
+                        onTogglePlayPause: playerController.togglePlayPause,
+                        onPrevious: playerController.previous,
+                        onNext: playerController.next,
+                        onCyclePlayMode: playerController.cyclePlayMode,
+                        onOpenQueue: () => showPlayQueueSheet(
+                          context: context,
+                          playerController: playerController,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                _EditorialBottomNavBar(
-                  selectedIndex: _selectedTabIndex,
-                  onSelect: _selectTab,
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
     );
   }
 
-  Widget _buildTopHeader(_MainTab currentTab, MainUiState uiState) {
-    final palette = context.palette;
+  int? _resolveSelectedPlaylistId(List<LocalPlaylist> playlists) {
+    if (playlists.isEmpty) return null;
+    if (_selectedPlaylistId != null &&
+        playlists.any((p) => p.id == _selectedPlaylistId)) {
+      return _selectedPlaylistId;
+    }
+    return playlists.first.id;
+  }
 
-    if (currentTab == _MainTab.library && _isSearchActive) {
+  Widget _buildTopHeader(
+    _MainTab currentTab,
+    MainUiState uiState, {
+    required WindowLayoutSize layoutSize,
+  }) {
+    final palette = context.palette;
+    final isTablet = layoutSize != WindowLayoutSize.compact;
+
+    if (!isTablet && currentTab == _MainTab.library && _isSearchActive) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         child: Container(
@@ -679,17 +821,20 @@ class _MainScreenState extends ConsumerState<MainScreen>
     };
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: isTablet ? 24 : 20,
+        vertical: 12,
+      ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 currentTab.label,
                 style: TextStyle(
                   color: palette.inkPrimary,
-                  fontSize: 26,
+                  fontSize: isTablet ? 28 : 26,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -707,18 +852,94 @@ class _MainScreenState extends ConsumerState<MainScreen>
               ],
             ],
           ),
-          if (currentTab == _MainTab.library)
+          const Spacer(),
+          if (currentTab == _MainTab.library && isTablet)
+            SizedBox(
+              width: layoutSize == WindowLayoutSize.expanded ? 320 : 240,
+              height: 40,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: palette.card,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: palette.border),
+                ),
+                padding: const EdgeInsets.only(left: 14, right: 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.search_rounded,
+                      color: palette.inkSecondary,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _searchController,
+                        focusNode: _searchFocusNode,
+                        style:
+                            TextStyle(color: palette.inkPrimary, fontSize: 13),
+                        cursorColor: palette.accent,
+                        decoration: InputDecoration(
+                          hintText: '搜索曲名、艺术家或专辑',
+                          hintStyle: TextStyle(
+                            color: palette.inkSecondary,
+                            fontSize: 13,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          isCollapsed: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                        onChanged: _controller.onSearchQueryChange,
+                      ),
+                    ),
+                    if (_searchController.text.isNotEmpty)
+                      IconButton(
+                        onPressed: () {
+                          _searchController.clear();
+                          _controller.onSearchQueryChange('');
+                        },
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: palette.inkSecondary,
+                          size: 16,
+                        ),
+                        tooltip: '清除搜索',
+                        constraints: const BoxConstraints.tightFor(
+                          width: 28,
+                          height: 28,
+                        ),
+                        padding: EdgeInsets.zero,
+                      ),
+                  ],
+                ),
+              ),
+            )
+          else if (currentTab == _MainTab.library)
             _HeaderCircleAction(
               icon: Icons.search_rounded,
               tooltip: '搜索',
               onTap: () => setState(() => _isSearchActive = true),
             )
           else if (currentTab == _MainTab.playlists && uiState.isOnline)
-            _HeaderCircleAction(
-              icon: Icons.add_rounded,
-              tooltip: '新建歌单',
-              onTap: _openCreatePlaylistDialog,
-            ),
+            isTablet
+                ? FilledButton.icon(
+                    onPressed: _openCreatePlaylistDialog,
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('新建歌单'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                    ),
+                  )
+                : _HeaderCircleAction(
+                    icon: Icons.add_rounded,
+                    tooltip: '新建歌单',
+                    onTap: _openCreatePlaylistDialog,
+                  ),
         ],
       ),
     );
@@ -820,64 +1041,79 @@ class _MainScreenState extends ConsumerState<MainScreen>
     required MainUiState uiState,
     required PlayerUiState playerState,
     required CoverSource? Function(String? coverHash) resolveCover,
+    required WindowLayoutSize layoutSize,
   }) {
     final palette = context.palette;
     final visibleTracks = uiState.visibleTracks;
     final currentPlayingHash = playerState.currentTrack?.hash;
+    final isTablet = layoutSize != WindowLayoutSize.compact;
+    final isExpanded = layoutSize == WindowLayoutSize.expanded;
+    final hPad = isTablet ? 24.0 : 20.0;
 
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-          child: Container(
-            decoration: BoxDecoration(
-              color: palette.segmentTrack,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            padding: const EdgeInsets.all(3),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _SegmentFilterItem(
-                    label: '全部 (${uiState.syncedTracks.length})',
-                    selected: uiState.libraryFilter == LibraryFilter.all,
-                    onTap: () {
-                      setState(() => _selectedHashes = <String>{});
-                      _controller.onLibraryFilterChange(LibraryFilter.all);
-                    },
-                  ),
+          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 6),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: isTablet ? 460 : double.infinity,
+              ),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: palette.segmentTrack,
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: _SegmentFilterItem(
-                    label: '已下载 (${uiState.downloadedTracks.length})',
-                    selected: uiState.libraryFilter == LibraryFilter.downloaded,
-                    onTap: () {
-                      setState(() => _selectedHashes = <String>{});
-                      _controller
-                          .onLibraryFilterChange(LibraryFilter.downloaded);
-                    },
-                  ),
+                padding: const EdgeInsets.all(3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _SegmentFilterItem(
+                        label: '全部 (${uiState.syncedTracks.length})',
+                        selected: uiState.libraryFilter == LibraryFilter.all,
+                        onTap: () {
+                          setState(() => _selectedHashes = <String>{});
+                          _controller.onLibraryFilterChange(LibraryFilter.all);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: _SegmentFilterItem(
+                        label: '已下载 (${uiState.downloadedTracks.length})',
+                        selected:
+                            uiState.libraryFilter == LibraryFilter.downloaded,
+                        onTap: () {
+                          setState(() => _selectedHashes = <String>{});
+                          _controller
+                              .onLibraryFilterChange(LibraryFilter.downloaded);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: _SegmentFilterItem(
+                        label: '归档 (${uiState.archivedTracks.length})',
+                        selected:
+                            uiState.libraryFilter == LibraryFilter.archived,
+                        onTap: () {
+                          setState(() => _selectedHashes = <String>{});
+                          _controller
+                              .onLibraryFilterChange(LibraryFilter.archived);
+                        },
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: _SegmentFilterItem(
-                    label: '归档 (${uiState.archivedTracks.length})',
-                    selected: uiState.libraryFilter == LibraryFilter.archived,
-                    onTap: () {
-                      setState(() => _selectedHashes = <String>{});
-                      _controller.onLibraryFilterChange(LibraryFilter.archived);
-                    },
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
         if (uiState.libraryFilter == LibraryFilter.archived &&
             uiState.archivedTracks.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 6),
             child: Container(
               decoration: BoxDecoration(
                 color: palette.card,
@@ -910,11 +1146,16 @@ class _MainScreenState extends ConsumerState<MainScreen>
         Expanded(
           child: visibleTracks.isEmpty
               ? _buildLibraryEmptyState(uiState)
-              : ListView.builder(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                  itemCount: visibleTracks.length,
-                  itemBuilder: (context, index) {
+              : Padding(
+                  padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: ListView.builder(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: EdgeInsets.zero,
+                      itemCount: visibleTracks.length,
+                      itemBuilder: (context, index) {
                     final track = visibleTracks[index];
                     final isFirst = index == 0;
                     final isLast = index == visibleTracks.length - 1;
@@ -933,16 +1174,21 @@ class _MainScreenState extends ConsumerState<MainScreen>
                     );
 
                     final fmt = formatAudioFormat(track.mimeType);
-                    final baseSub = formatTrackSubtitle(track);
+                    final baseSub = isExpanded
+                        ? (track.artist.trim().isEmpty
+                            ? '未知艺术家'
+                            : track.artist.trim())
+                        : formatTrackSubtitle(track);
                     final detail = switch (track.downloadStatus) {
                       DownloadStatus.downloading =>
                         '下载中 ${((progress ?? 0.0) * 100).round()}% · $baseSub',
                       DownloadStatus.queued => '等待下载 · $baseSub',
                       _ when !uiState.isOnline && !track.isDownloaded =>
                         '未下载 · $baseSub',
-                      _ when fmt.isNotEmpty => '$fmt · $baseSub',
+                      _ when !isExpanded && fmt.isNotEmpty => '$fmt · $baseSub',
                       _ => baseSub,
                     };
+                    final albumText = (track.album ?? '').trim();
 
                     return ClipRRect(
                       borderRadius: radius,
@@ -1028,6 +1274,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
                                         ),
                                       const SizedBox(width: 12),
                                       Expanded(
+                                        flex: 3,
                                         child: Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
@@ -1057,6 +1304,44 @@ class _MainScreenState extends ConsumerState<MainScreen>
                                           ],
                                         ),
                                       ),
+                                      if (isExpanded) ...[
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          flex: 2,
+                                          child: Text(
+                                            albumText.isEmpty ? '—' : albumText,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: palette.inkSecondary,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                        if (fmt.isNotEmpty) ...[
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            decoration: BoxDecoration(
+                                              color: palette.segmentTrack,
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 3,
+                                            ),
+                                            child: Text(
+                                              fmt,
+                                              style: TextStyle(
+                                                color: palette.inkSecondary,
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                      const SizedBox(width: 6),
                                       _buildTrackTrailingActions(
                                         track: track,
                                         isOnline: uiState.isOnline,
@@ -1086,6 +1371,8 @@ class _MainScreenState extends ConsumerState<MainScreen>
                       ),
                     );
                   },
+                    ),
+                  ),
                 ),
         ),
       ],
@@ -1258,13 +1545,14 @@ class _MainScreenState extends ConsumerState<MainScreen>
   Widget _buildPlaylistsTab({
     required MainUiState uiState,
     required CoverSource? Function(String? coverHash) resolveCover,
+    required WindowLayoutSize layoutSize,
   }) {
     final palette = context.palette;
     if (uiState.playlists.isEmpty) {
       return _EmptyStateCard(
         title: uiState.isOnline ? '暂无歌单' : '暂无缓存歌单',
         subtitle: uiState.isOnline
-            ? '点击右上角 + 创建你的第一个歌单。'
+            ? '点击右上角创建你的第一个歌单。'
             : '连接服务端后将自动同步歌单列表。',
         actionLabel: uiState.isOnline ? '新建歌单' : '前往设置',
         onAction: uiState.isOnline
@@ -1273,10 +1561,114 @@ class _MainScreenState extends ConsumerState<MainScreen>
       );
     }
 
-    return ListView.builder(
+    if (layoutSize == WindowLayoutSize.expanded) {
+      final selectedId = _resolveSelectedPlaylistId(uiState.playlists);
+      if (selectedId == null) {
+        return Center(
+          child: Text(
+            '请在左侧导航栏选择一个歌单',
+            style: TextStyle(color: palette.inkSecondary),
+          ),
+        );
+      }
+      return PlaylistDetailScreen(
+        key: ValueKey('embedded-playlist-$selectedId'),
+        playlistId: selectedId,
+        onOpenNowPlaying: widget.onOpenNowPlaying,
+        embedded: true,
+        onPlaylistDeleted: () {
+          setState(() => _selectedPlaylistId = null);
+        },
+      );
+    }
+
+    if (layoutSize == WindowLayoutSize.medium) {
+      return GridView.builder(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 340,
+          mainAxisExtent: 98,
+          crossAxisSpacing: 14,
+          mainAxisSpacing: 14,
+        ),
+        itemCount: uiState.playlists.length,
+        itemBuilder: (context, index) {
+          final playlist = uiState.playlists[index];
+          return Material(
+            color: palette.card,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => widget.onOpenPlaylist(playlist.id),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: palette.border),
+                ),
+                padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+                child: Row(
+                  children: [
+                    TrackCover(
+                      source: resolveCover(playlist.coverHash),
+                      size: 62,
+                      cornerRadius: 13,
+                      placeholderIcon: Icons.queue_music_rounded,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            playlist.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.inkPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '共 ${playlist.trackCount} 首 · 已下载 ${playlist.downloadedCount} 首',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.inkSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () =>
+                          _showPlaylistMenu(playlist, uiState.isOnline),
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        color: palette.inkSecondary,
+                      ),
+                      tooltip: '歌单操作',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      itemCount: uiState.playlists.length,
-      itemBuilder: (context, index) {
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: ListView.builder(
+          padding: EdgeInsets.zero,
+          itemCount: uiState.playlists.length,
+          itemBuilder: (context, index) {
         final playlist = uiState.playlists[index];
         final isFirst = index == 0;
         final isLast = index == uiState.playlists.length - 1;
@@ -1358,70 +1750,73 @@ class _MainScreenState extends ConsumerState<MainScreen>
           ),
         );
       },
+        ),
+      ),
     );
   }
 
   Widget _buildSettingsTab({
     required MainUiState uiState,
     required ThemeMode themeMode,
+    required WindowLayoutSize layoutSize,
   }) {
     final palette = context.palette;
     final perms = ref.read(platformPermissionsProvider);
+    final bgSettings = ref.watch(backgroundSettingsProvider);
+    final bgNotifier = ref.read(backgroundSettingsProvider.notifier);
+    final bgFile = bgNotifier.resolveImageFile(bgSettings);
+    final hasBgImage = bgFile != null;
 
     final isIosLocalNetworkOffline =
         defaultTargetPlatform == TargetPlatform.iOS &&
             uiState.connectionState is ServerOffline &&
             LocalNetworkPermission.isLocalNetworkUrl(uiState.serverUrl);
 
-    return ListView(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      children: [
-        _EditorialSectionCard(
-          title: '服务端连接',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _serverUrlController,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
-                enableSuggestions: false,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: 'music-server 地址',
-                  hintText: 'http://192.168.x.x:6782',
-                ),
-                onChanged: _controller.onServerUrlChange,
-                onSubmitted: (_) {
-                  FocusScope.of(context).unfocus();
-                  if (uiState.connectionState is! ServerChecking) {
-                    _connectWithPermissionCheck(saveFirst: true);
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: uiState.connectionState is ServerChecking
-                    ? null
-                    : () {
-                        FocusScope.of(context).unfocus();
-                        _connectWithPermissionCheck(saveFirst: true);
-                      },
-                child: Text(
-                  uiState.connectionState is ServerChecking
-                      ? '正在连接...'
-                      : '保存并测试连接',
-                ),
-              ),
-              const SizedBox(height: 12),
-              _ConnectionStatusRow(status: uiState.connectionState),
-            ],
+    final serverCard = _EditorialSectionCard(
+      title: '服务端连接',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _serverUrlController,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(
+              labelText: 'music-server 地址',
+              hintText: 'http://192.168.x.x:6782',
+            ),
+            onChanged: _controller.onServerUrlChange,
+            onSubmitted: (_) {
+              FocusScope.of(context).unfocus();
+              if (uiState.connectionState is! ServerChecking) {
+                _connectWithPermissionCheck(saveFirst: true);
+              }
+            },
           ),
-        ),
-        if (isIosLocalNetworkOffline) ...[
-          const SizedBox(height: 14),
-          _EditorialSectionCard(
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: uiState.connectionState is ServerChecking
+                ? null
+                : () {
+                    FocusScope.of(context).unfocus();
+                    _connectWithPermissionCheck(saveFirst: true);
+                  },
+            child: Text(
+              uiState.connectionState is ServerChecking
+                  ? '正在连接...'
+                  : '保存并测试连接',
+            ),
+          ),
+          const SizedBox(height: 12),
+          _ConnectionStatusRow(status: uiState.connectionState),
+        ],
+      ),
+    );
+
+    final iosPermCard = isIosLocalNetworkOffline
+        ? _EditorialSectionCard(
             title: '本地网络权限提示',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1437,134 +1832,733 @@ class _MainScreenState extends ConsumerState<MainScreen>
                 ),
               ],
             ),
-          ),
-        ],
-        if (_localNetworkRequired && !_hasLocalNetworkPermission) ...[
-          const SizedBox(height: 14),
-          _EditorialSectionCard(
-            title: '本地网络权限',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Android 17 访问局域网 IP 需要授予「附近设备 / 本地网络」权限，否则连接会超时。',
-                  style: TextStyle(color: palette.inkSecondary, fontSize: 13),
-                ),
-                const SizedBox(height: 12),
-                Row(
+          )
+        : null;
+
+    final androidPermCard =
+        (_localNetworkRequired && !_hasLocalNetworkPermission)
+            ? _EditorialSectionCard(
+                title: '本地网络权限',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    FilledButton(
-                      onPressed: () => _requestLocalNetworkPermission(
-                        refreshOnGrant: true,
-                      ),
-                      child: const Text('授予权限'),
+                    Text(
+                      'Android 17 访问局域网 IP 需要授予「附近设备 / 本地网络」权限，否则连接会超时。',
+                      style:
+                          TextStyle(color: palette.inkSecondary, fontSize: 13),
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: perms.openAppSettings,
-                      child: const Text('系统设置'),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        FilledButton(
+                          onPressed: () => _requestLocalNetworkPermission(
+                            refreshOnGrant: true,
+                          ),
+                          child: const Text('授予权限'),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: perms.openAppSettings,
+                          child: const Text('系统设置'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 14),
-        _EditorialSectionCard(
-          title: '外观主题',
-          child: Container(
-            decoration: BoxDecoration(
-              color: palette.segmentTrack,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            padding: const EdgeInsets.all(3),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _SegmentFilterItem(
-                    label: '跟随系统',
-                    selected: themeMode == ThemeMode.system,
-                    onTap: () => ref
-                        .read(themeModeProvider.notifier)
-                        .setThemeMode(ThemeMode.system),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: _SegmentFilterItem(
-                    label: '浅色',
-                    selected: themeMode == ThemeMode.light,
-                    onTap: () => ref
-                        .read(themeModeProvider.notifier)
-                        .setThemeMode(ThemeMode.light),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: _SegmentFilterItem(
-                    label: '深色',
-                    selected: themeMode == ThemeMode.dark,
-                    onTap: () => ref
-                        .read(themeModeProvider.notifier)
-                        .setThemeMode(ThemeMode.dark),
-                  ),
-                ),
-              ],
-            ),
-          ),
+              )
+            : null;
+
+    final themeCard = _EditorialSectionCard(
+      title: '外观主题',
+      child: Container(
+        decoration: BoxDecoration(
+          color: palette.segmentTrack,
+          borderRadius: BorderRadius.circular(14),
         ),
-        const SizedBox(height: 14),
-        _EditorialSectionCard(
-          title: '离线缓存与本地归档',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.all(3),
+        child: Row(
+          children: [
+            Expanded(
+              child: _SegmentFilterItem(
+                label: '跟随系统',
+                selected: themeMode == ThemeMode.system,
+                onTap: () => ref
+                    .read(themeModeProvider.notifier)
+                    .setThemeMode(ThemeMode.system),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: _SegmentFilterItem(
+                label: '浅色',
+                selected: themeMode == ThemeMode.light,
+                onTap: () => ref
+                    .read(themeModeProvider.notifier)
+                    .setThemeMode(ThemeMode.light),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: _SegmentFilterItem(
+                label: '深色',
+                selected: themeMode == ThemeMode.dark,
+                onTap: () => ref
+                    .read(themeModeProvider.notifier)
+                    .setThemeMode(ThemeMode.dark),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final backgroundCard = _EditorialSectionCard(
+      title: '背景图',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '自定义应用背景图片，支持调节模糊度与不透明度，图片将保存在本地应用目录的 background 文件夹中。',
+            style: TextStyle(color: palette.inkSecondary, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Text(
-                '已下载 ${uiState.cacheSummary.downloadedTrackCount} 首 · 本地归档 ${uiState.cacheSummary.archivedTrackCount} 首',
-                style: TextStyle(
-                  color: palette.inkPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
+              FilledButton.icon(
+                onPressed: _pickBackgroundImage,
+                icon: const Icon(Icons.image_outlined, size: 17),
+                label: Text(hasBgImage ? '更换背景图' : '选择背景图'),
+              ),
+              if (hasBgImage)
+                OutlinedButton(
+                  onPressed: _clearBackgroundImage,
+                  child: const Text('清除背景图'),
+                ),
+            ],
+          ),
+          if (hasBgImage) ...[
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                height: 124,
+                decoration: BoxDecoration(
+                  border: Border.all(color: palette.border),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Image.file(
+                  bgFile,
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  gaplessPlayback: true,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                '占用空间：${formatBytes(uiState.cacheSummary.totalBytes)}（音频 ${formatBytes(uiState.cacheSummary.audioBytes)} · 封面 ${formatBytes(uiState.cacheSummary.coverBytes)}）',
-                style: TextStyle(color: palette.inkSecondary, fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '模糊度',
+                  style: TextStyle(
+                    color: palette.inkPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Text(
+                  '${bgSettings.blur} px',
+                  style: TextStyle(
+                    color: palette.inkSecondary,
+                    fontSize: 12,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            Slider(
+              value: bgSettings.blur.toDouble(),
+              min: BackgroundSettings.minBlur.toDouble(),
+              max: BackgroundSettings.maxBlur.toDouble(),
+              divisions:
+                  BackgroundSettings.maxBlur - BackgroundSettings.minBlur,
+              onChanged: (v) => bgNotifier.previewBlur(v.round()),
+              onChangeEnd: (v) => bgNotifier.commitBlur(v.round()),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '不透明度',
+                  style: TextStyle(
+                    color: palette.inkPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Text(
+                  '${bgSettings.opacity}%',
+                  style: TextStyle(
+                    color: palette.inkSecondary,
+                    fontSize: 12,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            Slider(
+              value: bgSettings.opacity.toDouble(),
+              min: BackgroundSettings.minOpacity.toDouble(),
+              max: BackgroundSettings.maxOpacity.toDouble(),
+              divisions:
+                  BackgroundSettings.maxOpacity - BackgroundSettings.minOpacity,
+              onChanged: (v) => bgNotifier.previewOpacity(v.round()),
+              onChangeEnd: (v) => bgNotifier.commitOpacity(v.round()),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    final cacheCard = _EditorialSectionCard(
+      title: '离线缓存与本地归档',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '已下载 ${uiState.cacheSummary.downloadedTrackCount} 首 · 本地归档 ${uiState.cacheSummary.archivedTrackCount} 首',
+            style: TextStyle(
+              color: palette.inkPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '占用空间：${formatBytes(uiState.cacheSummary.totalBytes)}（音频 ${formatBytes(uiState.cacheSummary.audioBytes)} · 封面 ${formatBytes(uiState.cacheSummary.coverBytes)}）',
+            style: TextStyle(color: palette.inkSecondary, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton(
+                onPressed: () {
+                  _controller.onLibraryFilterChange(LibraryFilter.archived);
+                  _selectTab(_MainTab.library.index);
+                },
+                child: const Text('查看本地归档'),
               ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton(
-                    onPressed: () {
-                      _controller.onLibraryFilterChange(LibraryFilter.archived);
-                      _selectTab(_MainTab.library.index);
-                    },
-                    child: const Text('查看本地归档'),
-                  ),
-                  OutlinedButton(
-                    onPressed: uiState.cacheSummary.downloadedTrackCount > 0
-                        ? _confirmClearAudioCache
-                        : null,
-                    child: const Text('清理音频缓存'),
-                  ),
-                ],
+              OutlinedButton(
+                onPressed: uiState.cacheSummary.downloadedTrackCount > 0
+                    ? _confirmClearAudioCache
+                    : null,
+                child: const Text('清理音频缓存'),
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 14),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-          child: Text(
-            '前台自动每 15 秒静默轮询同步曲库与歌单；离开内网后自动进入离线模式，仅可播放已下载曲目并禁用编辑操作。',
-            style: TextStyle(color: palette.inkSecondary, fontSize: 12),
+        ],
+      ),
+    );
+
+    final footerHint = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      child: Text(
+        '前台自动每 15 秒静默轮询同步曲库与歌单；离开内网后自动进入离线模式，仅可播放已下载曲目并禁用编辑操作。',
+        style: TextStyle(color: palette.inkSecondary, fontSize: 12),
+      ),
+    );
+
+    if (layoutSize == WindowLayoutSize.expanded) {
+      return SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          serverCard,
+                          if (iosPermCard != null) ...[
+                            const SizedBox(height: 14),
+                            iosPermCard,
+                          ],
+                          if (androidPermCard != null) ...[
+                            const SizedBox(height: 14),
+                            androidPermCard,
+                          ],
+                          const SizedBox(height: 14),
+                          cacheCard,
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          themeCard,
+                          const SizedBox(height: 14),
+                          backgroundCard,
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                footerHint,
+                const SizedBox(height: 16),
+              ],
+            ),
           ),
         ),
-      ],
+      );
+    }
+
+    return SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: EdgeInsets.symmetric(
+        horizontal: layoutSize == WindowLayoutSize.medium ? 24 : 20,
+        vertical: 8,
+      ),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: layoutSize == WindowLayoutSize.medium
+                ? 680
+                : double.infinity,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              serverCard,
+              if (iosPermCard != null) ...[
+                const SizedBox(height: 14),
+                iosPermCard,
+              ],
+              if (androidPermCard != null) ...[
+                const SizedBox(height: 14),
+                androidPermCard,
+              ],
+              const SizedBox(height: 14),
+              themeCard,
+              const SizedBox(height: 14),
+              backgroundCard,
+              const SizedBox(height: 14),
+              cacheCard,
+              const SizedBox(height: 14),
+              footerHint,
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TabletNavigationPanel extends StatelessWidget {
+  const _TabletNavigationPanel({
+    required this.expanded,
+    required this.selectedIndex,
+    required this.connectionState,
+    required this.isOnline,
+    required this.playlists,
+    required this.selectedPlaylistId,
+    required this.onSelectTab,
+    required this.onSelectPlaylist,
+    required this.onCreatePlaylist,
+    required this.onOpenPlaylistMenu,
+  });
+
+  final bool expanded;
+  final int selectedIndex;
+  final ServerConnectionState connectionState;
+  final bool isOnline;
+  final List<LocalPlaylist> playlists;
+  final int? selectedPlaylistId;
+  final ValueChanged<int> onSelectTab;
+  final ValueChanged<int> onSelectPlaylist;
+  final VoidCallback onCreatePlaylist;
+  final ValueChanged<LocalPlaylist> onOpenPlaylistMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final statusColor = switch (connectionState) {
+      ServerOnline() => palette.onlineGreen,
+      ServerOffline() => palette.offlineAmber,
+      _ => palette.inkSecondary.withValues(alpha: 0.45),
+    };
+    final statusLabel = switch (connectionState) {
+      ServerOnline() => '已连接',
+      ServerOffline() => '离线模式',
+      ServerChecking() => '同步中...',
+      ServerIdle() => '等待连接',
+    };
+
+    return Container(
+      width: expanded ? 232 : 88,
+      color: palette.card,
+      child: SafeArea(
+        right: false,
+        child: Column(
+          crossAxisAlignment:
+              expanded ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                expanded ? 18 : 12,
+                16,
+                expanded ? 16 : 12,
+                18,
+              ),
+              child: expanded
+                  ? Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color(0xFF2DD4BF),
+                                Color(0xFF38BDF8),
+                                Color(0xFF818CF8),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          alignment: Alignment.center,
+                          child: const Icon(
+                            Icons.graphic_eq_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Neapu Music',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.inkPrimary,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: statusColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    statusLabel,
+                                    style: TextStyle(
+                                      color: palette.inkSecondary,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  : Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color(0xFF2DD4BF),
+                            Color(0xFF38BDF8),
+                            Color(0xFF818CF8),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.graphic_eq_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+            ),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: expanded ? 12 : 10),
+              child: Column(
+                children: [
+                  for (var i = 0; i < _MainTab.values.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Material(
+                        color: i == selectedIndex
+                            ? palette.accentSoft
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => onSelectTab(i),
+                          child: expanded
+                              ? Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 11,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        _MainTab.values[i].icon,
+                                        size: 21,
+                                        color: i == selectedIndex
+                                            ? palette.accent
+                                            : palette.inkSecondary,
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          _MainTab.values[i].label,
+                                          style: TextStyle(
+                                            color: i == selectedIndex
+                                                ? palette.accent
+                                                : palette.inkPrimary,
+                                            fontSize: 14,
+                                            fontWeight: i == selectedIndex
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : SizedBox(
+                                  width: 68,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          _MainTab.values[i].icon,
+                                          size: 22,
+                                          color: i == selectedIndex
+                                              ? palette.accent
+                                              : palette.inkSecondary,
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          _MainTab.values[i].label,
+                                          style: TextStyle(
+                                            color: i == selectedIndex
+                                                ? palette.accent
+                                                : palette.inkSecondary,
+                                            fontSize: 11,
+                                            fontWeight: i == selectedIndex
+                                                ? FontWeight.bold
+                                                : FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (expanded) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 10, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Divider(height: 1, color: palette.border),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '我的歌单 (${playlists.length})',
+                            style: TextStyle(
+                              color: palette.inkSecondary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (isOnline)
+                          Tooltip(
+                            message: '新建歌单',
+                            child: InkResponse(
+                              onTap: onCreatePlaylist,
+                              radius: 16,
+                              child: SizedBox(
+                                width: 26,
+                                height: 26,
+                                child: Center(
+                                  child: Icon(
+                                    Icons.add_rounded,
+                                    size: 17,
+                                    color: palette.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: playlists.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        child: Text(
+                          '暂无歌单',
+                          style: TextStyle(
+                            color: palette.inkSecondary.withValues(alpha: 0.7),
+                            fontSize: 12,
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                        itemCount: playlists.length,
+                        itemBuilder: (context, index) {
+                          final playlist = playlists[index];
+                          final isActive = playlist.id == selectedPlaylistId;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Material(
+                              color: isActive
+                                  ? palette.accentSoft
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(10),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => onSelectPlaylist(playlist.id),
+                                onLongPress: () => onOpenPlaylistMenu(playlist),
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    10,
+                                    7,
+                                    4,
+                                    7,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.queue_music_rounded,
+                                        size: 16,
+                                        color: isActive
+                                            ? palette.accent
+                                            : palette.inkSecondary,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              playlist.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: isActive
+                                                    ? palette.accent
+                                                    : palette.inkPrimary,
+                                                fontSize: 13,
+                                                fontWeight: isActive
+                                                    ? FontWeight.w600
+                                                    : FontWeight.normal,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${playlist.trackCount} 首',
+                                              style: TextStyle(
+                                                color: palette.inkSecondary,
+                                                fontSize: 10,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Tooltip(
+                                        message: '歌单操作',
+                                        child: InkResponse(
+                                          onTap: () =>
+                                              onOpenPlaylistMenu(playlist),
+                                          radius: 14,
+                                          child: SizedBox(
+                                            width: 26,
+                                            height: 26,
+                                            child: Center(
+                                              child: Icon(
+                                                Icons.more_horiz_rounded,
+                                                size: 15,
+                                                color: palette.inkSecondary,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ] else
+              const Spacer(),
+          ],
+        ),
+      ),
     );
   }
 }

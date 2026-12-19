@@ -20,6 +20,7 @@ class EditorialPalette extends ThemeExtension<EditorialPalette> {
     required this.nowPlayingGradientMid,
     required this.nowPlayingGradientBottom,
     required this.coverPlaceholderBg,
+    this.hasBackgroundImage = false,
   });
 
   final Color background;
@@ -39,6 +40,10 @@ class EditorialPalette extends ThemeExtension<EditorialPalette> {
   final Color nowPlayingGradientMid;
   final Color nowPlayingGradientBottom;
   final Color coverPlaceholderBg;
+  final bool hasBackgroundImage;
+
+  Color get scaffoldBackground =>
+      hasBackgroundImage ? Colors.transparent : background;
 
   static const EditorialPalette light = EditorialPalette(
     background: Color(0xFFF5F6FA),
@@ -99,6 +104,7 @@ class EditorialPalette extends ThemeExtension<EditorialPalette> {
     Color? nowPlayingGradientMid,
     Color? nowPlayingGradientBottom,
     Color? coverPlaceholderBg,
+    bool? hasBackgroundImage,
   }) {
     return EditorialPalette(
       background: background ?? this.background,
@@ -121,6 +127,7 @@ class EditorialPalette extends ThemeExtension<EditorialPalette> {
       nowPlayingGradientBottom:
           nowPlayingGradientBottom ?? this.nowPlayingGradientBottom,
       coverPlaceholderBg: coverPlaceholderBg ?? this.coverPlaceholderBg,
+      hasBackgroundImage: hasBackgroundImage ?? this.hasBackgroundImage,
     );
   }
 
@@ -153,6 +160,8 @@ class EditorialPalette extends ThemeExtension<EditorialPalette> {
       )!,
       coverPlaceholderBg:
           Color.lerp(coverPlaceholderBg, other.coverPlaceholderBg, t)!,
+      hasBackgroundImage:
+          t < 0.5 ? hasBackgroundImage : other.hasBackgroundImage,
     );
   }
 }
@@ -163,7 +172,7 @@ extension EditorialPaletteContext on BuildContext {
 }
 
 class NeapuMusicTheme {
-  static ThemeData light() {
+  static ThemeData light({bool hasBackgroundImage = false}) {
     const p = EditorialPalette.light;
     const colorScheme = ColorScheme(
       brightness: Brightness.light,
@@ -189,10 +198,14 @@ class NeapuMusicTheme {
       surfaceContainerHighest: Color(0xFFE9ECF3),
     );
 
-    return _buildTheme(colorScheme, p);
+    return _buildTheme(
+      colorScheme,
+      p,
+      hasBackgroundImage: hasBackgroundImage,
+    );
   }
 
-  static ThemeData dark() {
+  static ThemeData dark({bool hasBackgroundImage = false}) {
     const p = EditorialPalette.dark;
     const colorScheme = ColorScheme(
       brightness: Brightness.dark,
@@ -218,16 +231,38 @@ class NeapuMusicTheme {
       surfaceContainerHighest: Color(0xFF232734),
     );
 
-    return _buildTheme(colorScheme, p);
+    return _buildTheme(
+      colorScheme,
+      p,
+      hasBackgroundImage: hasBackgroundImage,
+    );
   }
 
-  static ThemeData _buildTheme(ColorScheme colorScheme, EditorialPalette p) {
+  static ThemeData _buildTheme(
+    ColorScheme colorScheme,
+    EditorialPalette basePalette, {
+    required bool hasBackgroundImage,
+  }) {
     final isDark = colorScheme.brightness == Brightness.dark;
+    final p = hasBackgroundImage
+        ? basePalette.copyWith(
+            hasBackgroundImage: true,
+            card: basePalette.card.withValues(alpha: isDark ? 0.78 : 0.80),
+            segmentTrack:
+                basePalette.segmentTrack.withValues(alpha: isDark ? 0.72 : 0.74),
+            nowPlayingGradientTop: basePalette.nowPlayingGradientTop
+                .withValues(alpha: isDark ? 0.80 : 0.78),
+            nowPlayingGradientMid: basePalette.nowPlayingGradientMid
+                .withValues(alpha: isDark ? 0.74 : 0.72),
+            nowPlayingGradientBottom: basePalette.nowPlayingGradientBottom
+                .withValues(alpha: isDark ? 0.84 : 0.82),
+          )
+        : basePalette;
     return ThemeData(
       useMaterial3: true,
       brightness: colorScheme.brightness,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: p.background,
+      scaffoldBackgroundColor: p.scaffoldBackground,
       extensions: [p],
       dividerTheme: DividerThemeData(
         color: p.border,
@@ -235,14 +270,14 @@ class NeapuMusicTheme {
         space: 1,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: p.card,
+        backgroundColor: basePalette.card,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: p.card,
+        backgroundColor: basePalette.card,
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),

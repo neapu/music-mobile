@@ -12,9 +12,11 @@ class TrackFileStore {
     required Directory cacheDir,
   })  : _tracksDir = Directory(p.join(filesDir.path, 'tracks')),
         _coversDir = Directory(p.join(filesDir.path, 'covers')),
+        _backgroundDir = Directory(p.join(filesDir.path, 'background')),
         _tempDir = Directory(p.join(cacheDir.path, 'downloads')) {
     _tracksDir.createSync(recursive: true);
     _coversDir.createSync(recursive: true);
+    _backgroundDir.createSync(recursive: true);
     _tempDir.createSync(recursive: true);
   }
 
@@ -26,6 +28,7 @@ class TrackFileStore {
 
   final Directory _tracksDir;
   final Directory _coversDir;
+  final Directory _backgroundDir;
   final Directory _tempDir;
   int _tempCounter = 0;
 
@@ -73,6 +76,52 @@ class TrackFileStore {
     final file = coverFile(coverHash);
     if (file.existsSync() && file.lengthSync() > 0) return file;
     return null;
+  }
+
+  File? existingBackgroundFile(String? filename) {
+    if (filename == null || filename.trim().isEmpty) return null;
+    final safeName = p.basename(filename.trim());
+    if (safeName.isEmpty) return null;
+    final file = File(p.join(_backgroundDir.path, safeName));
+    if (file.existsSync() && file.lengthSync() > 0) return file;
+    return null;
+  }
+
+  Future<String> saveBackgroundBytes(
+    Uint8List bytes, {
+    String? previousFilename,
+  }) async {
+    await _backgroundDir.create(recursive: true);
+    final mime = detectImageMimeTypeFromBytes(bytes);
+    final ext = switch (mime) {
+      'image/png' => 'png',
+      'image/webp' => 'webp',
+      'image/gif' => 'gif',
+      'image/bmp' => 'bmp',
+      _ => 'jpg',
+    };
+    final newFilename = 'bg_${DateTime.now().millisecondsSinceEpoch}.$ext';
+    final target = File(p.join(_backgroundDir.path, newFilename));
+    await target.writeAsBytes(bytes, flush: true);
+
+    if (previousFilename != null &&
+        previousFilename.trim().isNotEmpty &&
+        p.basename(previousFilename.trim()) != newFilename) {
+      await deleteBackgroundFile(previousFilename);
+    }
+    return newFilename;
+  }
+
+  Future<void> deleteBackgroundFile(String? filename) async {
+    if (filename == null || filename.trim().isEmpty) return;
+    final safeName = p.basename(filename.trim());
+    if (safeName.isEmpty) return;
+    final file = File(p.join(_backgroundDir.path, safeName));
+    if (await file.exists()) {
+      try {
+        await file.delete();
+      } catch (_) {}
+    }
   }
 
   File tempFile(String name) {

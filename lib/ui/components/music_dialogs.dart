@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/cache/track_file_store.dart';
 import '../../data/models/music_models.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive_layout.dart';
 import 'format_utils.dart';
 import 'track_cover.dart';
 
@@ -155,6 +156,7 @@ Future<LocalPlaylist?> showAddToPlaylistSheet({
   return showModalBottomSheet<LocalPlaylist>(
     context: context,
     showDragHandle: true,
+    constraints: ResponsiveLayout.sheetConstraintsFor(context),
     builder: (ctx) {
       final palette = ctx.palette;
       return SafeArea(
@@ -651,173 +653,6 @@ class _LyricsEditorDialogState extends State<_LyricsEditorDialog> {
           ],
         );
       },
-    );
-  }
-}
-
-Future<String?> showLyricsSearchDialog({
-  required BuildContext context,
-  required String initialQuery,
-  required Future<List<OnlineLyricsResult>> Function(String query) onSearch,
-}) {
-  return showDialog<String>(
-    context: context,
-    builder: (ctx) => _LyricsSearchDialog(
-      initialQuery: initialQuery,
-      onSearch: onSearch,
-    ),
-  );
-}
-
-class _LyricsSearchDialog extends StatefulWidget {
-  const _LyricsSearchDialog({
-    required this.initialQuery,
-    required this.onSearch,
-  });
-
-  final String initialQuery;
-  final Future<List<OnlineLyricsResult>> Function(String query) onSearch;
-
-  @override
-  State<_LyricsSearchDialog> createState() => _LyricsSearchDialogState();
-}
-
-class _LyricsSearchDialogState extends State<_LyricsSearchDialog> {
-  late final TextEditingController _queryController;
-  List<OnlineLyricsResult> _results = const [];
-  bool _isSearching = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _queryController = TextEditingController(text: widget.initialQuery);
-  }
-
-  @override
-  void dispose() {
-    _queryController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _doSearch() async {
-    final q = _queryController.text.trim();
-    if (q.isEmpty || _isSearching) return;
-    setState(() {
-      _isSearching = true;
-      _error = null;
-    });
-    try {
-      final results = await widget.onSearch(q);
-      if (!mounted) return;
-      setState(() {
-        _results = results;
-        _isSearching = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _isSearching = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final cs = Theme.of(context).colorScheme;
-    return AlertDialog(
-      title: const Text('在线搜索歌词 (lrclib)'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _queryController,
-                    decoration: const InputDecoration(
-                      hintText: '歌曲名 艺术家',
-                      isDense: true,
-                    ),
-                    onSubmitted: (_) => _doSearch(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: _isSearching ? null : _doSearch,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(48, 46),
-                    padding: EdgeInsets.zero,
-                  ),
-                  child: const Icon(Icons.search_rounded, size: 20),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (_isSearching)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
-                child: Center(
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              )
-            else if (_error != null)
-              Text(_error!, style: TextStyle(color: cs.error, fontSize: 12))
-            else if (_results.isEmpty)
-              Text(
-                '输入关键词点击搜索按钮查找歌词。',
-                style: TextStyle(color: palette.inkSecondary, fontSize: 12),
-              )
-            else
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 280),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: _results.length,
-                  separatorBuilder: (_, _) => const Divider(),
-                  itemBuilder: (context, index) {
-                    final item = _results[index];
-                    final hasSynced =
-                        item.syncedLyrics?.trim().isNotEmpty ?? false;
-                    final chosen = hasSynced
-                        ? item.syncedLyrics!
-                        : (item.plainLyrics ?? '');
-                    final tag = hasSynced ? '同步 LRC' : '纯文本';
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        item.trackName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${item.artistName} · $tag · ${formatDurationSeconds(item.duration)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onTap: () => Navigator.of(context).pop(chosen),
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-      ],
     );
   }
 }
