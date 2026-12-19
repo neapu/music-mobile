@@ -128,7 +128,7 @@ class MethodChannelPlatformPermissions implements PlatformPermissions {
 
   @override
   Future<void> openAppSettings() async {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     try {
       await _channel.invokeMethod<bool>('openAppSettings');
     } catch (_) {}

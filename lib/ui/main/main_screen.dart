@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1367,7 +1368,13 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final palette = context.palette;
     final perms = ref.read(platformPermissionsProvider);
 
+    final isIosLocalNetworkOffline =
+        defaultTargetPlatform == TargetPlatform.iOS &&
+            uiState.connectionState is ServerOffline &&
+            LocalNetworkPermission.isLocalNetworkUrl(uiState.serverUrl);
+
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       children: [
         _EditorialSectionCard(
@@ -1377,17 +1384,30 @@ class _MainScreenState extends ConsumerState<MainScreen>
             children: [
               TextField(
                 controller: _serverUrlController,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.done,
                 decoration: const InputDecoration(
                   labelText: 'music-server 地址',
                   hintText: 'http://192.168.x.x:6782',
                 ),
                 onChanged: _controller.onServerUrlChange,
+                onSubmitted: (_) {
+                  FocusScope.of(context).unfocus();
+                  if (uiState.connectionState is! ServerChecking) {
+                    _connectWithPermissionCheck(saveFirst: true);
+                  }
+                },
               ),
               const SizedBox(height: 12),
               FilledButton(
                 onPressed: uiState.connectionState is ServerChecking
                     ? null
-                    : () => _connectWithPermissionCheck(saveFirst: true),
+                    : () {
+                        FocusScope.of(context).unfocus();
+                        _connectWithPermissionCheck(saveFirst: true);
+                      },
                 child: Text(
                   uiState.connectionState is ServerChecking
                       ? '正在连接...'
@@ -1399,6 +1419,26 @@ class _MainScreenState extends ConsumerState<MainScreen>
             ],
           ),
         ),
+        if (isIosLocalNetworkOffline) ...[
+          const SizedBox(height: 14),
+          _EditorialSectionCard(
+            title: '本地网络权限提示',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'iOS 访问局域网服务端需要开启「本地网络」权限。若之前选择了不允许，请前往系统设置中开启后重新连接。',
+                  style: TextStyle(color: palette.inkSecondary, fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: perms.openAppSettings,
+                  child: const Text('打开系统设置'),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (_localNetworkRequired && !_hasLocalNetworkPermission) ...[
           const SizedBox(height: 14),
           _EditorialSectionCard(

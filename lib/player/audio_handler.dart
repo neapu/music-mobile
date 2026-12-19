@@ -90,9 +90,10 @@ class NeapuAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler
     implements AudioPlaybackEngine {
   NeapuAudioHandler() {
-    _init();
+    _initFuture = _init();
   }
 
+  late final Future<void> _initFuture;
   final AudioPlayer _player = AudioPlayer();
   final StreamController<PlaybackEngineEvent> _stateController =
       StreamController<PlaybackEngineEvent>.broadcast();
@@ -270,6 +271,7 @@ class NeapuAudioHandler extends BaseAudioHandler
     int initialIndex,
     PlayMode playMode,
   ) async {
+    await _initFuture;
     _entries = List<QueueMediaEntry>.from(entries);
     _playMode = playMode;
     _stopAfterCurrent = false;
@@ -318,6 +320,7 @@ class NeapuAudioHandler extends BaseAudioHandler
   @override
   Future<void> play() async {
     if (_entries.isEmpty) return;
+    await _initFuture;
     if (_player.processingState == ProcessingState.completed) {
       await _player.seek(Duration.zero);
     }
