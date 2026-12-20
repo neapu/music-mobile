@@ -15,6 +15,7 @@ import '../theme/app_theme.dart';
 import '../theme/responsive_layout.dart';
 import 'lyrics_search_screen.dart';
 import 'play_queue_sheet.dart';
+import 'track_quality_card.dart';
 
 class NowPlayingScreen extends ConsumerStatefulWidget {
   const NowPlayingScreen({super.key});
@@ -331,9 +332,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         : playerState.isPlayingLocalFile
             ? '本地缓存'
             : '在线流式';
-    final quality = formatTrackQuality(track);
-    final badgeText =
-        quality.isNotEmpty ? '$sourceLabel · $quality' : sourceLabel;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 12, 28, 20),
@@ -373,7 +371,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      badgeText,
+                      sourceLabel,
                       style: TextStyle(
                         color: palette.inkPrimary,
                         fontSize: 12,
@@ -498,10 +496,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                           fontSize: 14,
                                         ),
                                       ),
+                                      const SizedBox(height: 12),
+                                      TrackQualityCard(
+                                        track: track,
+                                        isPlayingLocalFile:
+                                            playerState.isPlayingLocalFile,
+                                        showPlaybackSource: false,
+                                      ),
                                     ],
                                   ),
                                 ),
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 14),
                                 _buildTransportControls(
                                   context: context,
                                   playerState: playerState,
@@ -918,26 +923,18 @@ class _TrackDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final sourceLabel = track.isArchived
-        ? '本地归档'
-        : isPlayingLocalFile
-            ? '本地缓存'
-            : '在线流式';
-    final quality = formatTrackQuality(track);
-    final badgeText =
-        quality.isNotEmpty ? '$sourceLabel · $quality' : sourceLabel;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final coverSize =
-            (constraints.maxWidth * 0.85).clamp(180.0, 288.0);
+            (constraints.maxWidth * 0.80).clamp(172.0, 268.0);
         return SingleChildScrollView(
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(26),
@@ -955,7 +952,7 @@ class _TrackDetailPage extends StatelessWidget {
                     cornerRadius: 26,
                   ),
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 24),
                 SizedBox(
                   width: double.infinity,
                   child: Column(
@@ -981,45 +978,16 @@ class _TrackDetailPage extends StatelessWidget {
                           fontSize: 14,
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: palette.card,
-                          borderRadius: BorderRadius.circular(50),
-                          border: Border.all(color: palette.border),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 5,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              isPlayingLocalFile
-                                  ? Icons.download_done_rounded
-                                  : Icons.cloud_done_outlined,
-                              size: 14,
-                              color: isPlayingLocalFile
-                                  ? palette.accent
-                                  : palette.inkSecondary,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              badgeText,
-                              style: TextStyle(
-                                color: palette.inkPrimary,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
+                      const SizedBox(height: 14),
+                      TrackQualityCard(
+                        track: track,
+                        isPlayingLocalFile: isPlayingLocalFile,
+                        showPlaybackSource: true,
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
               ],
             ),
           ),

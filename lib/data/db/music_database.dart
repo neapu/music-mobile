@@ -5,7 +5,7 @@ class MusicDatabase {
   MusicDatabase._();
 
   static const String dbName = 'neapu_music.db';
-  static const int dbVersion = 1;
+  static const int dbVersion = 2;
 
   static Future<Database> open({
     String? customPath,
@@ -25,8 +25,20 @@ class MusicDatabase {
       options: OpenDatabaseOptions(
         version: dbVersion,
         onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
       ),
     );
+  }
+
+  static Future<void> _onUpgrade(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    await db.execute('DROP TABLE IF EXISTS playlist_tracks');
+    await db.execute('DROP TABLE IF EXISTS playlists');
+    await db.execute('DROP TABLE IF EXISTS tracks');
+    await _onCreate(db, newVersion);
   }
 
   static Future<void> _onCreate(Database db, int version) async {
@@ -38,6 +50,10 @@ class MusicDatabase {
         album TEXT,
         duration REAL NOT NULL DEFAULT 0.0,
         bitrate REAL NOT NULL DEFAULT 0.0,
+        sampleRate INTEGER,
+        bitsPerSample INTEGER,
+        codec TEXT,
+        lossless INTEGER,
         mimeType TEXT NOT NULL DEFAULT '',
         coverHash TEXT,
         createdAt TEXT NOT NULL DEFAULT '',

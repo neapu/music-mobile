@@ -3,12 +3,24 @@ import 'package:neapu_music/data/db/track_reconciler.dart';
 import 'package:neapu_music/data/models/music_models.dart';
 
 void main() {
-  TrackInfo remoteTrack(String hash, {String? title}) => TrackInfo(
+  TrackInfo remoteTrack(
+    String hash, {
+    String? title,
+    int? sampleRate = 96000,
+    int? bitsPerSample = 24,
+    String? codec = 'FLAC',
+    bool? lossless = true,
+  }) =>
+      TrackInfo(
         hash: hash,
         title: title ?? 'Song $hash',
         artist: 'Artist',
         duration: 180.0,
         bitrate: 320.0,
+        sampleRate: sampleRate,
+        bitsPerSample: bitsPerSample,
+        codec: codec,
+        lossless: lossless,
         mimeType: 'audio/mpeg',
       );
 
@@ -48,6 +60,10 @@ void main() {
       expect(result.newlyPendingRemovalHashes, isEmpty);
       final updated = result.upserts.single;
       expect(updated.title, 'Updated Title');
+      expect(updated.sampleRate, 96000);
+      expect(updated.bitsPerSample, 24);
+      expect(updated.codec, 'FLAC');
+      expect(updated.lossless, isTrue);
       expect(updated.syncState, TrackSyncState.synced);
       expect(updated.downloadStatus, DownloadStatus.downloaded);
       expect(updated.localFilePath, '/files/tracks/h1.mp3');

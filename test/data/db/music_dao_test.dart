@@ -103,5 +103,92 @@ void main() {
       final ordered = await dao.observePlaylistTracks(10).first;
       expect(ordered.map((t) => t.hash), ['h2', 'h1']);
     });
+
+    test('persists extended audio quality fields accurately', () async {
+      await dao.upsertTracks([
+        const TrackEntity(
+          hash: 'hires1',
+          title: 'Hi-Res Track',
+          artist: 'Artist',
+          bitrate: 2850,
+          sampleRate: 96000,
+          bitsPerSample: 24,
+          codec: 'FLAC',
+          lossless: true,
+          mimeType: 'audio/flac',
+        ),
+        const TrackEntity(
+          hash: 'lossy1',
+          title: 'MP3 Track',
+          artist: 'Artist',
+          bitrate: 320,
+          sampleRate: 44100,
+          codec: 'MPEG 1 Layer 3',
+          lossless: false,
+          mimeType: 'audio/mpeg',
+        ),
+      ]);
+
+      final hires = await dao.getTrackByHash('hires1');
+      expect(hires?.sampleRate, 96000);
+      expect(hires?.bitsPerSample, 24);
+      expect(hires?.codec, 'FLAC');
+      expect(hires?.lossless, isTrue);
+
+      final lossy = await dao.getTrackByHash('lossy1');
+      expect(lossy?.sampleRate, 44100);
+      expect(lossy?.bitsPerSample, isNull);
+      expect(lossy?.codec, 'MPEG 1 Layer 3');
+      expect(lossy?.lossless, isFalse);
+    });
+
+    test('rebuilds database cleanly when upgrading from v1 to v2', () async {
+      final dbPath =
+          '${DateTime.now().microsecondsSinceEpoch}_upgrade_test.db';
+      final oldDb = await databaseFactoryFfi.openDatabase(
+        dbPath,
+        options: OpenDatabaseOptions(
+          version: 1,
+          onCreate: (d, _) async {
+            await d.execute('''
+              CREATE TABLE tracks (
+                hash TEXT PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL
+              )
+            ''');
+            await d.insert('tracks', {'hash': 'legacy', 'title': 'Old Track'});
+          },
+        ),
+      );
+      await oldDb.close();
+
+      final upgradedDb = await MusicDatabase.open(
+        customPath: dbPath,
+        factory: databaseFactoryFfi,
+      );
+      try {
+        final upgradedDao = SqfliteMusicDao(upgradedDb);
+        expect(await upgradedDao.getAllTracks(), isEmpty);
+        await upgradedDao.upsertTrack(
+          const TrackEntity(
+            hash: 'new1',
+            title: 'Fresh Track',
+            sampleRate: 48000,
+            bitsPerSample: 16,
+            codec: 'ALAC',
+            lossless: true,
+          ),
+        );
+        final saved = await upgradedDao.getTrackByHash('new1');
+        expect(saved?.sampleRate, 48000);
+        expect(saved?.bitsPerSample, 16);
+        expect(saved?.codec, 'ALAC');
+        expect(saved?.lossless, isTrue);
+        await upgradedDao.dispose();
+      } finally {
+        await upgradedDb.close();
+        await databaseFactoryFfi.deleteDatabase(dbPath);
+      }
+    });
   });
 }

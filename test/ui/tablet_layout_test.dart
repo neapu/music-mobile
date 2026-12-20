@@ -121,8 +121,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Side-by-side layout shows track title AND lyrics simultaneously (no PageView needed)
+    // Side-by-side layout shows track title, quality card, AND lyrics simultaneously (no PageView needed)
     expect(find.text('Track Alpha'), findsOneWidget);
+    expect(find.text('Hi-Res 无损'), findsOneWidget);
+    expect(find.text('96 kHz'), findsOneWidget);
+    expect(find.text('24-bit'), findsOneWidget);
     expect(find.text('第一句歌词'), findsOneWidget);
     expect(find.text('播放队列 (2)'), findsOneWidget);
 
@@ -131,6 +134,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Track Beta'), findsOneWidget);
     expect(find.text('播完本首停止'), findsOneWidget);
+  });
+
+  testWidgets('NowPlayingScreen renders always-visible quality card on phone viewport', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final harness = _TabletTestHarness();
+    addTearDown(harness.dispose);
+
+    final container = harness.createContainer();
+    addTearDown(container.dispose);
+
+    await harness.fakeRepo.syncFromServer();
+    final player = container.read(playerControllerProvider);
+    await player.playFromList(harness.tracks, 0);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: NeapuMusicTheme.light(),
+          home: const NowPlayingScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Track Alpha'), findsOneWidget);
+    expect(find.text('Hi-Res 无损'), findsOneWidget);
+    expect(find.text('96 kHz'), findsOneWidget);
+    expect(find.text('24-bit'), findsOneWidget);
+    expect(find.text('2850 kbps'), findsOneWidget);
   });
 
   testWidgets('LyricsSearchScreen renders split inline preview on tablet width', (
@@ -270,6 +311,11 @@ class _TabletFakeRepository extends FakeMusicRepository {
       artist: 'Artist 1',
       album: 'Album One',
       duration: 210,
+      bitrate: 2850,
+      sampleRate: 96000,
+      bitsPerSample: 24,
+      codec: 'FLAC',
+      lossless: true,
       mimeType: 'audio/flac',
     ),
     LocalTrack(
@@ -278,6 +324,10 @@ class _TabletFakeRepository extends FakeMusicRepository {
       artist: 'Artist 2',
       album: 'Album Two',
       duration: 185,
+      bitrate: 320,
+      sampleRate: 44100,
+      codec: 'MPEG 1 Layer 3',
+      lossless: false,
       mimeType: 'audio/mpeg',
     ),
   ];

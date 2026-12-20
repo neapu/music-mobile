@@ -97,6 +97,10 @@ class MusicApiClient {
     required String? album,
     required double duration,
     required double bitrate,
+    int? sampleRate,
+    int? bitsPerSample,
+    String? codec,
+    bool? lossless,
     required String mimeType,
     required String? coverHash,
   }) async {
@@ -109,6 +113,18 @@ class MusicApiClient {
     };
     if (album != null && album.trim().isNotEmpty) {
       query['album'] = album;
+    }
+    if (sampleRate != null && sampleRate > 0) {
+      query['sample_rate'] = sampleRate.toString();
+    }
+    if (bitsPerSample != null && bitsPerSample > 0) {
+      query['bits_per_sample'] = bitsPerSample.toString();
+    }
+    if (codec != null && codec.trim().isNotEmpty) {
+      query['codec'] = codec.trim();
+    }
+    if (lossless != null) {
+      query['lossless'] = lossless.toString();
     }
     if (coverHash != null && coverHash.trim().isNotEmpty) {
       query['cover_hash'] = coverHash;

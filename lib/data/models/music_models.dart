@@ -62,6 +62,10 @@ class TrackInfo {
     this.album,
     this.duration = 0.0,
     this.bitrate = 0.0,
+    this.sampleRate,
+    this.bitsPerSample,
+    this.codec,
+    this.lossless,
     this.mimeType = '',
     this.lyrics,
     this.coverHash,
@@ -74,12 +78,25 @@ class TrackInfo {
   final String? album;
   final double duration;
   final double bitrate;
+  final int? sampleRate;
+  final int? bitsPerSample;
+  final String? codec;
+  final bool? lossless;
   final String mimeType;
   final String? lyrics;
   final String? coverHash;
   final String createdAt;
 
   factory TrackInfo.fromJson(Map<String, dynamic> json) {
+    final rawLossless = json['lossless'];
+    final bool? parsedLossless;
+    if (rawLossless is bool) {
+      parsedLossless = rawLossless;
+    } else if (rawLossless is num) {
+      parsedLossless = rawLossless != 0;
+    } else {
+      parsedLossless = null;
+    }
     return TrackInfo(
       hash: (json['hash'] as String?) ?? '',
       title: (json['title'] as String?) ?? '',
@@ -87,6 +104,10 @@ class TrackInfo {
       album: json['album'] as String?,
       duration: (json['duration'] as num?)?.toDouble() ?? 0.0,
       bitrate: (json['bitrate'] as num?)?.toDouble() ?? 0.0,
+      sampleRate: (json['sample_rate'] as num?)?.toInt(),
+      bitsPerSample: (json['bits_per_sample'] as num?)?.toInt(),
+      codec: json['codec'] as String?,
+      lossless: parsedLossless,
       mimeType: (json['mime_type'] as String?) ?? '',
       lyrics: json['lyrics'] as String?,
       coverHash: json['cover_hash'] as String?,
@@ -307,6 +328,10 @@ class TrackEntity {
     this.album,
     this.duration = 0.0,
     this.bitrate = 0.0,
+    this.sampleRate,
+    this.bitsPerSample,
+    this.codec,
+    this.lossless,
     this.mimeType = '',
     this.coverHash,
     this.createdAt = '',
@@ -326,6 +351,10 @@ class TrackEntity {
   final String? album;
   final double duration;
   final double bitrate;
+  final int? sampleRate;
+  final int? bitsPerSample;
+  final String? codec;
+  final bool? lossless;
   final String mimeType;
   final String? coverHash;
   final String createdAt;
@@ -350,6 +379,14 @@ class TrackEntity {
     bool clearAlbum = false,
     double? duration,
     double? bitrate,
+    int? sampleRate,
+    bool clearSampleRate = false,
+    int? bitsPerSample,
+    bool clearBitsPerSample = false,
+    String? codec,
+    bool clearCodec = false,
+    bool? lossless,
+    bool clearLossless = false,
     String? mimeType,
     String? coverHash,
     bool clearCoverHash = false,
@@ -373,6 +410,11 @@ class TrackEntity {
       album: clearAlbum ? null : (album ?? this.album),
       duration: duration ?? this.duration,
       bitrate: bitrate ?? this.bitrate,
+      sampleRate: clearSampleRate ? null : (sampleRate ?? this.sampleRate),
+      bitsPerSample:
+          clearBitsPerSample ? null : (bitsPerSample ?? this.bitsPerSample),
+      codec: clearCodec ? null : (codec ?? this.codec),
+      lossless: clearLossless ? null : (lossless ?? this.lossless),
       mimeType: mimeType ?? this.mimeType,
       coverHash: clearCoverHash ? null : (coverHash ?? this.coverHash),
       createdAt: createdAt ?? this.createdAt,
@@ -395,6 +437,10 @@ class TrackEntity {
       'album': album,
       'duration': duration,
       'bitrate': bitrate,
+      'sampleRate': sampleRate,
+      'bitsPerSample': bitsPerSample,
+      'codec': codec,
+      'lossless': lossless == null ? null : (lossless! ? 1 : 0),
       'mimeType': mimeType,
       'coverHash': coverHash,
       'createdAt': createdAt,
@@ -410,6 +456,7 @@ class TrackEntity {
   }
 
   factory TrackEntity.fromMap(Map<String, Object?> map) {
+    final rawLossless = map['lossless'];
     return TrackEntity(
       hash: map['hash'] as String,
       title: (map['title'] as String?) ?? '',
@@ -417,6 +464,10 @@ class TrackEntity {
       album: map['album'] as String?,
       duration: (map['duration'] as num?)?.toDouble() ?? 0.0,
       bitrate: (map['bitrate'] as num?)?.toDouble() ?? 0.0,
+      sampleRate: (map['sampleRate'] as num?)?.toInt(),
+      bitsPerSample: (map['bitsPerSample'] as num?)?.toInt(),
+      codec: map['codec'] as String?,
+      lossless: rawLossless == null ? null : ((rawLossless as num).toInt() != 0),
       mimeType: (map['mimeType'] as String?) ?? '',
       coverHash: map['coverHash'] as String?,
       createdAt: (map['createdAt'] as String?) ?? '',
@@ -439,6 +490,10 @@ class TrackEntity {
       album: album,
       duration: duration,
       bitrate: bitrate,
+      sampleRate: sampleRate,
+      bitsPerSample: bitsPerSample,
+      codec: codec,
+      lossless: lossless,
       mimeType: mimeType,
       coverHash: coverHash,
       createdAt: createdAt,
@@ -516,6 +571,10 @@ class LocalTrack {
     this.album,
     this.duration = 0.0,
     this.bitrate = 0.0,
+    this.sampleRate,
+    this.bitsPerSample,
+    this.codec,
+    this.lossless,
     this.mimeType = '',
     this.coverHash,
     this.createdAt = '',
@@ -533,6 +592,10 @@ class LocalTrack {
   final String? album;
   final double duration;
   final double bitrate;
+  final int? sampleRate;
+  final int? bitsPerSample;
+  final String? codec;
+  final bool? lossless;
   final String mimeType;
   final String? coverHash;
   final String createdAt;
@@ -559,6 +622,14 @@ class LocalTrack {
     bool clearAlbum = false,
     double? duration,
     double? bitrate,
+    int? sampleRate,
+    bool clearSampleRate = false,
+    int? bitsPerSample,
+    bool clearBitsPerSample = false,
+    String? codec,
+    bool clearCodec = false,
+    bool? lossless,
+    bool clearLossless = false,
     String? mimeType,
     String? coverHash,
     bool clearCoverHash = false,
@@ -579,6 +650,11 @@ class LocalTrack {
       album: clearAlbum ? null : (album ?? this.album),
       duration: duration ?? this.duration,
       bitrate: bitrate ?? this.bitrate,
+      sampleRate: clearSampleRate ? null : (sampleRate ?? this.sampleRate),
+      bitsPerSample:
+          clearBitsPerSample ? null : (bitsPerSample ?? this.bitsPerSample),
+      codec: clearCodec ? null : (codec ?? this.codec),
+      lossless: clearLossless ? null : (lossless ?? this.lossless),
       mimeType: mimeType ?? this.mimeType,
       coverHash: clearCoverHash ? null : (coverHash ?? this.coverHash),
       createdAt: createdAt ?? this.createdAt,
